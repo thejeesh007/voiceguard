@@ -1,8 +1,13 @@
 const BASE = ''
+const API_KEY = import.meta.env.VITE_VOICEGUARD_API_KEY || ''
 
 async function req(url, options = {}) {
   const res = await fetch(`${BASE}${url}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(API_KEY ? { Authorization: `Bearer ${API_KEY}` } : {}),
+      ...(options.headers || {}),
+    },
     ...options,
   })
   if (!res.ok) {
@@ -48,5 +53,7 @@ export const api = {
 
 export function wsUrl(path) {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${proto}//${window.location.host}${path}`
+  const separator = path.includes('?') ? '&' : '?'
+  const suffix = API_KEY ? `${separator}token=${encodeURIComponent(API_KEY)}` : ''
+  return `${proto}//${window.location.host}${path}${suffix}`
 }

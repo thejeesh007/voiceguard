@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -59,6 +60,11 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        retention_days = int(os.getenv("VOICEGUARD_RETENTION_DAYS", "30"))
+        if retention_days > 0:
+            cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
+            store.purge_before(cutoff)
+
         if seed_on_empty:
             metrics = store.get_overview_metrics()
             if metrics["total_calls"] == 0:
@@ -79,20 +85,37 @@ def create_app(
     app.state.store = store
     app.state.registry = registry
 
+    allowed_origins = [
+        origin.strip()
+        for origin in os.getenv("VOICEGUARD_CORS_ORIGINS", "http://127.0.0.1:8000").split(",")
+        if origin.strip()
+    ]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=allowed_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
     )
+
+    api_key = os.getenv("VOICEGUARD_API_KEY", "").strip()
+
+    def require_api_key(authorization: str | None = Header(default=None)) -> None:
+        if not api_key:
+            return
+        scheme, _, token = (authorization or "").partition(" ")
+        if scheme.lower() != "bearer" or token != api_key:
+            raise HTTPException(status_code=401, detail="Unauthorized")
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
+        metrics = store.get_overview_metrics()
         return {
             "status": "ok",
+            "ready": True,
             "policy_packs": len(registry.list_packs()),
             "target_daily_calls": 100_000,
+            "stored_audits": metrics["total_calls"],
         }
 
     @app.get("/api/metrics/overview")
@@ -128,7 +151,7 @@ def create_app(
             raise HTTPException(status_code=404, detail="Call audit record not found")
         return detail
 
-    @app.delete("/api/calls")
+    @app.delete("/api/calls", dependencies=[Depends(require_api_key)])
     def clear_calls() -> dict[str, str]:
         store.clear_all()
         return {"status": "cleared"}
@@ -137,14 +160,14 @@ def create_app(
     def list_policies() -> dict[str, Any]:
         return {"packs": [p.model_dump(mode="json") for p in registry.list_packs()]}
 
-    @app.put("/api/policies/invariants/{invariant_id}")
+    @app.put("/api/policies/invariants/{invariant_id}", dependencies=[Depends(require_api_key)])
     def toggle_invariant(invariant_id: str, body: ToggleInvariantRequest) -> dict[str, Any]:
         inv = registry.set_invariant_enabled(invariant_id, body.enabled)
         if inv is None:
             raise HTTPException(status_code=404, detail=f"Invariant '{invariant_id}' not found")
         return {"invariant": inv.model_dump(mode="json")}
 
-    @app.post("/api/policies/test-snippet")
+    @app.post("/api/policies/test-snippet", dependencies=[Depends(require_api_key)])
     async def test_snippet(req: SnippetTestRequest) -> dict[str, Any]:
         turns = []
         t_id = 1
@@ -202,11 +225,11 @@ def create_app(
         res = await pipeline.audit_call(call, persist=False)
         return {"audit": res.model_dump(mode="json")}
 
-    @app.post("/api/audit/call")
+    @app.post("/api/audit/call", dependencies=[Depends(require_api_key)])
     async def audit_single_call(call: CallRecord) -> AuditResult:
         return await pipeline.audit_call(call, persist=True)
 
-    @app.post("/api/audit/batch")
+    @app.post("/api/audit/batch", dependencies=[Depends(require_api_key)])
     async def audit_batch_calls(calls: list[CallRecord]) -> dict[str, Any]:
         results = await pipeline.audit_batch(calls, persist=True)
         return {
@@ -217,7 +240,7 @@ def create_app(
             "results": [r.model_dump(mode="json") for r in results[:50]],
         }
 
-    @app.post("/api/simulate")
+    @app.post("/api/simulate", dependencies=[Depends(require_api_key)])
     async def simulate_calls(req: SimulateRequest) -> dict[str, Any]:
         if req.scenario == "all_adversarial":
             adversarial = [s for s in SCENARIO_NAMES if not s.startswith("clean_")]
@@ -236,7 +259,7 @@ def create_app(
             "latest": [r.model_dump(mode="json") for r in results[-10:]],
         }
 
-    @app.post("/api/benchmark")
+    @app.post("/api/benchmark", dependencies=[Depends(require_api_key)])
     async def run_benchmark(req: BenchmarkRequest) -> dict[str, Any]:
         report = await asyncio.to_thread(
             run_throughput_benchmark,
@@ -247,7 +270,10 @@ def create_app(
         return report
 
     @app.websocket("/ws/live")
-    async def ws_live_feed(websocket: WebSocket) -> None:
+    async def ws_live_feed(websocket: WebSocket, token: str | None = None) -> None:
+        if api_key and token != api_key:
+            await websocket.close(code=4401, reason="Unauthorized")
+            return
         await websocket.accept()
         queue = pipeline.subscribe()
         try:
@@ -260,7 +286,15 @@ def create_app(
             pipeline.unsubscribe(queue)
 
     @app.websocket("/ws/stream/{call_id}")
-    async def ws_stream_verifier(websocket: WebSocket, call_id: str, domain: Domain = Domain.FINANCIAL) -> None:
+    async def ws_stream_verifier(
+        websocket: WebSocket,
+        call_id: str,
+        domain: Domain = Domain.FINANCIAL,
+        token: str | None = None,
+    ) -> None:
+        if api_key and token != api_key:
+            await websocket.close(code=4401, reason="Unauthorized")
+            return
         await websocket.accept()
         session = StreamingCallSession(call_id=call_id, domain=domain, pipeline=pipeline)
         try:

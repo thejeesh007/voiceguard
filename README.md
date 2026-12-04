@@ -29,7 +29,28 @@ PYTHONPATH=. python3 -m voiceguard.cli benchmark --calls 100000
 
 ### 3. Start Control Plane & Dashboard
 ```bash
-PYTHONPATH=. python3 -m voiceguard.cli serve --host 127.0.0.1 --port 8000
+./run_voiceguard.sh
 ```
-Then open `http://127.0.0.1:8000` in your browser.
-# voiceguard
+
+The launcher installs dependencies, builds the React dashboard, and starts the API.
+For an already prepared environment:
+
+```bash
+VOICEGUARD_SKIP_SETUP=1 ./run_voiceguard.sh
+```
+
+Optional environment variables:
+
+```bash
+VOICEGUARD_API_KEY=replace-with-a-long-random-secret
+VOICEGUARD_CORS_ORIGINS=http://127.0.0.1:8000
+VOICEGUARD_RETENTION_DAYS=30
+VOICEGUARD_DB=voiceguard.db
+```
+
+Docker alternative:
+
+```bash
+docker build -t voiceguard .
+docker run --rm -p 8000:8000 -e VOICEGUARD_API_KEY=change-me voiceguard
+```

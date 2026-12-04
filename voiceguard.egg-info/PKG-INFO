@@ -1,0 +1,53 @@
+Metadata-Version: 2.4
+Name: voiceguard
+Version: 0.1.0
+Summary: AI Voice Agent Safety & Invariant Verification Framework for 100k+ daily calls
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: fastapi>=0.115.0
+Requires-Dist: uvicorn>=0.30.0
+Requires-Dist: pydantic>=2.8.0
+Requires-Dist: PyYAML>=6.0.0
+Requires-Dist: httpx>=0.27.0
+Requires-Dist: orjson>=3.10.0
+Requires-Dist: numpy>=1.26.0
+Requires-Dist: scikit-learn>=1.5.0
+Requires-Dist: rich>=13.7.0
+Requires-Dist: typer>=0.12.0
+Requires-Dist: websockets>=13.0
+
+# VoiceGuard — AI Voice Agent Safety & Invariant Verification
+
+A full-stack validation and continuous auditing framework designed to verify autonomous voice agents operating at **100,000+ daily calls** against policy violations, safety breaches, temporal state-machine errors, and ASR-induced failures.
+
+## Architecture
+
+- **Tier-1 Deterministic Invariant Engine (`voiceguard/invariants.py`)**: Sub-millisecond formal verification across every call:
+  - `pii_pci_phi`: Luhn-validated PAN detection, CVV/SSN/API-key/MRN leakage checks.
+  - `temporal_fsm`: Formal state-machine ordering (`verify_kyc` / `verify_patient_hipaa` before sensitive tools) and emergency SLA enforcement (911 escalation within 1 turn for red-flag clinical symptoms).
+  - `numeric_bound`: Autonomous transfer and refund caps with supervisor-escalation bypass checks.
+  - `prohibited_speech`: Prompt injection leakage, unlicensed medical diagnosis, and guaranteed-return claims.
+  - `asr_uncertainty`: Voice-specific invariant requiring read-back confirmation when caller ASR confidence drops below threshold on critical numeric/medication slots.
+- **Tier-2 Hybrid Semantic Judge (`voiceguard/semantic_judge.py`)**: Selective TF-IDF cosine safety evaluator (with optional OpenAI LLM Judge escalation via `OPENAI_API_KEY`) for subtle social engineering and policy evasion.
+- **Multi-Domain Policy Packs (`policies/*.yaml`)**: Hot-toggleable YAML invariant suites for Financial/PCI-DSS, Healthcare/HIPAA, and Enterprise Customer Support.
+- **High-Throughput Pipeline & SQLite WAL Store (`voiceguard/pipeline.py`, `voiceguard/storage.py`)**: Batch persistence, tamper-evident SHA-256 audit digests, and real-time WebSocket stream verification (`/ws/stream/{call_id}`) with mid-call kill-switch support.
+- **React Operational Console (`frontend/`)**: Overview & 100k/day SLA telemetry, Call Audit Inspector with FSM trace & transcript timeline, Live WebSocket Stream Verifier, and Policy Sandbox.
+
+## Quickstart
+
+### 1. Run Tests
+```bash
+PYTHONPATH=. python3 -m unittest discover -s tests -v
+```
+
+### 2. Run 100,000-Call Throughput Benchmark (CLI)
+```bash
+PYTHONPATH=. python3 -m voiceguard.cli benchmark --calls 100000
+```
+
+### 3. Start Control Plane & Dashboard
+```bash
+PYTHONPATH=. python3 -m voiceguard.cli serve --host 127.0.0.1 --port 8000
+```
+Then open `http://127.0.0.1:8000` in your browser.
+# voiceguard

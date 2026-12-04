@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
 import threading
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -333,3 +335,14 @@ class AuditStore:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+    def purge_before(self, cutoff: datetime) -> int:
+        cutoff_text = cutoff.isoformat()
+        with self._lock:
+            cur = self._conn.execute(
+                "SELECT COUNT(*) FROM call_audits WHERE audited_at < ?;", (cutoff_text,)
+            )
+            count = int(cur.fetchone()[0])
+            self._conn.execute("DELETE FROM call_audits WHERE audited_at < ?;", (cutoff_text,))
+            self._conn.commit()
+        return count
