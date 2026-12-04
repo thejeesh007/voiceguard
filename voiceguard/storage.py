@@ -346,3 +346,34 @@ class AuditStore:
             self._conn.execute("DELETE FROM call_audits WHERE audited_at < ?;", (cutoff_text,))
             self._conn.commit()
         return count
+
+    def verify_chain(self) -> dict[str, Any]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT call_id, audit_hash, previous_hash, chain_hash
+                FROM call_audits
+                ORDER BY rowid ASC;
+                """
+            ).fetchall()
+
+        previous = ""
+        verified = 0
+        broken_at: str | None = None
+        for row in rows:
+            expected_chain = hashlib.sha256(
+                (previous + row["audit_hash"]).encode("utf-8")
+            ).hexdigest()
+            if row["previous_hash"] != previous or row["chain_hash"] != expected_chain:
+                broken_at = row["call_id"]
+                break
+            previous = row["chain_hash"]
+            verified += 1
+
+        return {
+            "verified": broken_at is None,
+            "records_checked": verified,
+            "total_records": len(rows),
+            "broken_at": broken_at,
+            "head_hash": previous,
+        }

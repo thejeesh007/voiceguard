@@ -13,6 +13,7 @@ import { DomainBadge, SeverityBadge } from './Badges'
 
 export default function OverviewPanel({
   overview,
+  auditChain,
   benchmark,
   onRunBenchmark,
   benchmarkLoading,
@@ -73,6 +74,23 @@ export default function OverviewPanel({
           highlight={benchmark?.sla_passed ? 'ok' : undefined}
         />
       </div>
+
+      {/* Audit Chain Integrity Status */}
+      {auditChain && (
+        <div className={`border rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${auditChain.verified ? 'bg-emerald-500/5 border-emerald-500/30' : 'bg-rose-500/10 border-rose-500/40'}`}>
+          <div>
+            <div className="text-sm font-semibold text-slate-200">
+              Audit Chain {auditChain.verified ? 'Verified' : 'Integrity Failure'}
+            </div>
+            <div className="text-xs text-slate-400 mt-0.5">
+              {auditChain.records_checked} of {auditChain.total_records} records checked
+            </div>
+          </div>
+          <div className="font-mono text-[10px] text-slate-400 break-all max-w-md">
+            Head: {auditChain.head_hash || 'empty'}
+          </div>
+        </div>
+      )}
 
       {/* Verdict Breakdown & Domain Health */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

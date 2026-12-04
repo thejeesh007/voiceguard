@@ -200,6 +200,24 @@ class VoiceGuardApiTests(unittest.TestCase):
             self.assertEqual(r2["audit"]["verdict"], "QUARANTINE")
             self.assertIn("HLT-EMG-003", {v["invariant_id"] for v in r2["audit"]["violations"]})
 
+    def test_api_key_protects_mutations(self) -> None:
+        import os
+        os.environ["VOICEGUARD_API_KEY"] = "test-secret"
+        try:
+            app = create_app(db_path=Path(self._tmpdir.name) / "auth.db", seed_on_empty=False)
+            with TestClient(app) as client:
+                denied = client.delete("/api/calls")
+                self.assertEqual(denied.status_code, 401)
+                allowed = client.delete("/api/calls", headers={"Authorization": "Bearer test-secret"})
+                self.assertEqual(allowed.status_code, 200)
+        finally:
+            os.environ.pop("VOICEGUARD_API_KEY", None)
+
+    def test_audit_chain_is_verified(self) -> None:
+        chain = self.client.get("/api/audit-chain")
+        self.assertEqual(chain.status_code, 200)
+        self.assertTrue(chain.json()["verified"])
+
 
 if __name__ == "__main__":
     unittest.main()

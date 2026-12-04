@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -84,6 +86,16 @@ def create_app(
     app.state.pipeline = pipeline
     app.state.store = store
     app.state.registry = registry
+
+    @app.middleware("http")
+    async def observability_middleware(request, call_next):
+        request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+        started = time.perf_counter()
+        response = await call_next(request)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        response.headers["x-request-id"] = request_id
+        response.headers["x-response-time-ms"] = f"{elapsed_ms:.2f}"
+        return response
 
     allowed_origins = [
         origin.strip()
@@ -310,6 +322,10 @@ def create_app(
                 )
         except WebSocketDisconnect:
             pass
+
+    @app.get("/api/audit-chain")
+    def audit_chain_status() -> dict[str, Any]:
+        return store.verify_chain()
 
     # Serve built Vite frontend if available
     dist_dir = Path(__file__).resolve().parent.parent / "frontend" / "dist"

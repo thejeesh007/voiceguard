@@ -19,6 +19,7 @@ async function req(url, options = {}) {
 
 export const api = {
   getOverview: () => req('/api/metrics/overview'),
+  getAuditChain: () => req('/api/audit-chain'),
   listCalls: (params = {}) => {
     const q = new URLSearchParams()
     Object.entries(params).forEach(([k, v]) => {

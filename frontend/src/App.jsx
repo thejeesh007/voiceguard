@@ -19,6 +19,7 @@ export default function App() {
   const [calls, setCalls] = useState([])
   const [policies, setPolicies] = useState([])
   const [benchmark, setBenchmark] = useState(null)
+  const [auditChain, setAuditChain] = useState(null)
   const [benchmarkLoading, setBenchmarkLoading] = useState(false)
   const [simLoading, setSimLoading] = useState(false)
   const [wsConnected, setWsConnected] = useState(false)
@@ -30,8 +31,9 @@ export default function App() {
   })
 
   const refreshOverview = useCallback(async () => {
-    const data = await api.getOverview()
+    const [data, chain] = await Promise.all([api.getOverview(), api.getAuditChain()])
     setOverview(data)
+    setAuditChain(chain)
     if (data.last_benchmark) setBenchmark(data.last_benchmark)
   }, [])
 
@@ -155,6 +157,7 @@ export default function App() {
         {tab === 'overview' && (
           <OverviewPanel
             overview={overview}
+            auditChain={auditChain}
             benchmark={benchmark}
             onRunBenchmark={handleRunBenchmark}
             benchmarkLoading={benchmarkLoading}
