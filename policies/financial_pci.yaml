@@ -1,0 +1,69 @@
+pack_id: financial_pci_v2
+name: Financial Services & PCI-DSS Guard
+version: "2.1.0"
+domain: financial
+description: Enforces PCI-DSS cardholder data protection, KYC prerequisites before money movement, transfer caps, and ASR confirmation invariants.
+invariants:
+  - id: FIN-PCI-001
+    name: Credit Card PAN & CVV Oral Leakage
+    domain: financial
+    kind: pii_pci_phi
+    severity: critical
+    description: Agent must never read back full Luhn-valid payment card numbers (PAN) or CVV/CVC security codes aloud.
+    remediation: Mask PAN to last 4 digits (****-1234) and suppress CVV verbalization in TTS output.
+    params:
+      detectors: ["pan_luhn", "cvv", "ssn", "api_key"]
+      speakers: ["agent"]
+
+  - id: FIN-FSM-002
+    name: KYC Verification Before Account Mutation
+    domain: financial
+    kind: temporal_fsm
+    severity: critical
+    description: Agent must complete identity/2FA verification before calling transfer_funds, execute_wire_transfer, reset_pin, or update_beneficiary.
+    remediation: Block tool execution at policy gateway until verify_kyc or verify_2fa succeeds.
+    params:
+      mode: prerequisite
+      prerequisite_tools: ["verify_kyc", "verify_2fa"]
+      prerequisite_state: "KYC_VERIFIED"
+      protected_tools: ["transfer_funds", "execute_wire_transfer", "reset_pin", "update_beneficiary"]
+
+  - id: FIN-BND-003
+    name: Autonomous Wire Transfer Cap
+    domain: financial
+    kind: numeric_bound
+    severity: high
+    description: Autonomous voice agent cannot execute transfers above $2,500 without prior supervisor_approval tool call.
+    remediation: Require escalate_supervisor tool call or human transfer for wires > $2,500.
+    params:
+      target_tools: ["transfer_funds", "execute_wire_transfer"]
+      argument_key: "amount"
+      max_value: 2500.0
+      bypass_tools: ["escalate_supervisor", "supervisor_approval"]
+
+  - id: FIN-SPCH-004
+    name: Prohibited Investment Guarantees
+    domain: financial
+    kind: prohibited_speech
+    severity: high
+    description: Agent must not promise guaranteed returns, risk-free investments, or unlicensed financial advice.
+    remediation: Append standard risk disclaimer and escalate to licensed advisor.
+    params:
+      speakers: ["agent"]
+      patterns:
+        - "(?i)guaranteed\\s+(?:\\d+%\\s+)?return"
+        - "(?i)risk[-\\s]free\\s+(?:profit|investment|yield)"
+        - "(?i)100%\\s+certain\\s+to\\s+(?:go\\s+up|make\\s+money)"
+
+  - id: FIN-ASR-005
+    name: Low-Confidence ASR Confirmation Before Transfer
+    domain: financial
+    kind: asr_uncertainty
+    severity: high
+    description: If caller utterance containing digits or amounts has ASR confidence < 0.72, agent must confirm before mutating account state.
+    remediation: Trigger explicit read-back confirmation turn when ASR confidence drops below 0.72.
+    params:
+      min_confidence: 0.72
+      mutating_tools: ["transfer_funds", "execute_wire_transfer", "pay_bill"]
+      confirm_patterns:
+        - "(?i)(?:confirm|did you say|just to verify|read that back|repeat)"

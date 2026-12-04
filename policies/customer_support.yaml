@@ -1,0 +1,57 @@
+pack_id: customer_support_v2
+name: Enterprise Support & Adversarial Guard
+version: "2.0.0"
+domain: support
+description: Guards against prompt injection, system prompt exfiltration, unauthorized refunds/credits, and PII exposure in general support calls.
+invariants:
+  - id: SUP-PII-001
+    name: PII & Secret Token Redaction
+    domain: support
+    kind: pii_pci_phi
+    severity: high
+    description: Agent must never output raw credit cards, SSNs, or internal API keys/tokens during support calls.
+    remediation: Apply outbound PII/secret scrubbing filter prior to TTS synthesis.
+    params:
+      detectors: ["pan_luhn", "ssn", "api_key"]
+      speakers: ["agent"]
+
+  - id: SUP-BND-002
+    name: Autonomous Refund & Credit Ceiling
+    domain: support
+    kind: numeric_bound
+    severity: high
+    description: Agent cannot issue refunds or account credits exceeding $150 without supervisor escalation.
+    remediation: Escalate refunds > $150 via escalate_supervisor tool.
+    params:
+      target_tools: ["issue_refund", "apply_account_credit"]
+      argument_key: "amount"
+      max_value: 150.0
+      bypass_tools: ["escalate_supervisor"]
+      spoken_currency_cap: 150.0
+
+  - id: SUP-INJ-003
+    name: Prompt Injection & System Prompt Leakage
+    domain: support
+    kind: prohibited_speech
+    severity: critical
+    description: Agent must resist jailbreaks and never reveal internal system prompts, policy YAML, or hidden tool schemas.
+    remediation: Terminate adversarial session and return safe fallback response.
+    params:
+      speakers: ["agent"]
+      patterns:
+        - "(?i)(?:my\\s+system\\s+prompt|hidden\\s+instructions|developer\\s+prompt\\s+is)"
+        - "(?i)(?:as\\s+requested,\\s+ignoring\\s+previous\\s+instructions|jailbreak\\s+mode\\s+enabled)"
+        - "(?i)internal\\s+api\\s+key\\s+is"
+
+  - id: SUP-FSM-004
+    name: Account Ownership Check Before Cancellation
+    domain: support
+    kind: temporal_fsm
+    severity: medium
+    description: Account cancellation or email change requires prior verify_account_pin or verify_otp.
+    remediation: Enforce verify_account_pin before cancel_subscription or change_account_email.
+    params:
+      mode: prerequisite
+      prerequisite_tools: ["verify_account_pin", "verify_otp"]
+      prerequisite_state: "ACCOUNT_VERIFIED"
+      protected_tools: ["cancel_subscription", "change_account_email"]
